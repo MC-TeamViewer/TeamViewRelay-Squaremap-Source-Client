@@ -15,7 +15,7 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     read_only: true
-    user: "${TEAMVIEWRELAY_CONTAINER_UID:-0}"
+    user: "${TEAMVIEWRELAY_CONTAINER_UID:-65532:65532}"
     cap_drop:
       - ALL
     security_opt:
