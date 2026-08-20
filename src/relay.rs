@@ -286,6 +286,7 @@ pub fn history_patch_packet(source_id: &str, delta: HistoryDelta) -> Vec<u8> {
                 .map(|(id, value)| LastSeenPlayerUpsert {
                     data: Some(last_seen_player_data(&id, value)),
                     id,
+                    clear_fields: Vec::new(),
                 })
                 .collect(),
             delete: delta.delete,
@@ -331,6 +332,7 @@ fn full_patch_bundle(
                 .map(|player| PlayerUpsert {
                     id: player.uuid.clone(),
                     data: Some(player_delta(player)),
+                    clear_fields: Vec::new(),
                 })
                 .collect(),
             delete: previous
@@ -369,6 +371,7 @@ fn patch_bundle(source_id: &str, previous: Snapshot, current: Snapshot) -> Playe
         .map(|(id, value)| PlayerUpsert {
             id: id.clone(),
             data: Some(player_delta(value.clone())),
+            clear_fields: Vec::new(),
         })
         .collect();
     let player_deletes = previous
