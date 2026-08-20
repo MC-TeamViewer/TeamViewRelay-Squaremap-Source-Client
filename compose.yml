@@ -1,6 +1,6 @@
 services:
   squaremap-source:
-    image: ${TEAMVIEWRELAY_IMAGE:-professornuo/team-view-relay-squaremap-source-client:v0.2.1-proto0.6.4}
+    image: ${TEAMVIEWRELAY_IMAGE:-professornuo/team-view-relay-squaremap-source-client:v0.2.3-proto0.6.5}
     build:
       context: .
       dockerfile: Dockerfile

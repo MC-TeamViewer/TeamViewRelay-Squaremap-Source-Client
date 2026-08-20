@@ -27,6 +27,8 @@ pub struct Args {
     source_referer: Option<String>,
     #[arg(long, env = "TEAMVIEWRELAY_DISPLAY_NAME")]
     display_name: Option<String>,
+    #[arg(long, env = "TEAMVIEWRELAY_POSITION_RESOLUTION_BLOCKS")]
+    position_resolution_blocks: Option<f64>,
     #[arg(long, env = "TEAMVIEWRELAY_POLL_INTERVAL_SECS")]
     poll_interval_secs: Option<u64>,
     #[arg(long, env = "TEAMVIEWRELAY_FAILURE_GRACE_SECS")]
@@ -57,6 +59,7 @@ struct FileConfig {
     source_user_agent: Option<String>,
     source_referer: Option<String>,
     display_name: Option<String>,
+    position_resolution_blocks: Option<f64>,
     poll_interval_secs: Option<u64>,
     failure_grace_secs: Option<u64>,
     normalize_dimensions: Option<bool>,
@@ -75,6 +78,7 @@ pub struct Config {
     pub source_user_agent: Option<String>,
     pub source_referer: Option<String>,
     pub display_name: String,
+    pub position_resolution_blocks: f64,
     pub poll_interval: Duration,
     pub failure_grace: Duration,
     pub normalize_dimensions: bool,
@@ -144,6 +148,13 @@ impl Config {
         if display_name.is_empty() {
             bail!("display_name must not be empty");
         }
+        let position_resolution_blocks = args
+            .position_resolution_blocks
+            .or(file.position_resolution_blocks)
+            .unwrap_or(1.0);
+        if !position_resolution_blocks.is_finite() || position_resolution_blocks <= 0.0 {
+            bail!("position_resolution_blocks must be finite and positive");
+        }
 
         let poll_secs = args
             .poll_interval_secs
@@ -189,6 +200,7 @@ impl Config {
             source_user_agent,
             source_referer,
             display_name,
+            position_resolution_blocks,
             poll_interval: Duration::from_secs(poll_secs),
             failure_grace: Duration::from_secs(grace_secs),
             normalize_dimensions,

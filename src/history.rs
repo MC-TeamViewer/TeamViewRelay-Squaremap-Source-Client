@@ -50,6 +50,7 @@ struct PositionState {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct PlayerHistory {
+    #[serde(default)]
     uuid: String,
     name: String,
     last_seen_at_utc_ms: i64,
@@ -84,7 +85,8 @@ impl HistoryStore {
     pub fn load(config: &Config) -> Result<Self> {
         let source_id = config.source_id.hyphenated().to_string();
         let source_url = config.source_url.as_str().to_owned();
-        let players = load_state(&config.history_state_path, &source_id, &config.room_code)?;
+        let (players, repaired) =
+            load_state(&config.history_state_path, &source_id, &config.room_code)?;
         let mut store = Self {
             path: config.history_state_path.clone(),
             source_id,
@@ -95,7 +97,7 @@ impl HistoryStore {
             }),
             flush_interval: config.history_flush_interval,
             players,
-            dirty: false,
+            dirty: repaired,
             last_flush: Instant::now(),
             last_cleanup: Instant::now(),
         };
@@ -265,10 +267,12 @@ fn load_state(
     path: &Path,
     source_id: &str,
     room_code: &str,
-) -> Result<BTreeMap<String, PlayerHistory>> {
+) -> Result<(BTreeMap<String, PlayerHistory>, bool)> {
     let raw = match fs::read(path) {
         Ok(raw) => raw,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok((BTreeMap::new(), false));
+        }
         Err(error) => return Err(error).with_context(|| format!("read {}", path.display())),
     };
     let state: StateFile = match serde_json::from_slice(&raw) {
@@ -279,7 +283,7 @@ fn load_state(
                 format!("preserve corrupt history as {}", corrupt_path.display())
             })?;
             warn!(%error, path = %corrupt_path.display(), "Preserved corrupt history state");
-            return Ok(BTreeMap::new());
+            return Ok((BTreeMap::new(), false));
         }
     };
     if state.schema_version != STATE_SCHEMA_VERSION {
@@ -291,7 +295,22 @@ fn load_state(
     if state.source_id != source_id || state.room_code != room_code {
         bail!("history state identity does not match source_id and room_code");
     }
-    Ok(state.players)
+    let mut players = state.players;
+    let mut repaired = false;
+    players.retain(|id, entry| {
+        if id.trim().is_empty() {
+            warn!("Dropping history record with an empty map key");
+            repaired = true;
+            return false;
+        }
+        if entry.uuid != *id {
+            warn!(player_id = %id, "Repairing history UUID from map key");
+            entry.uuid = id.clone();
+            repaired = true;
+        }
+        true
+    });
+    Ok((players, repaired))
 }
 
 fn write_atomic(path: &Path, state: &StateFile) -> Result<()> {
@@ -443,8 +462,42 @@ mod tests {
         };
         fs::write(&path, serde_json::to_vec(&state).unwrap()).unwrap();
 
-        let loaded = load_state(&path, "source", "room").unwrap();
+        let (loaded, repaired) = load_state(&path, "source", "room").unwrap();
         assert!(loaded.is_empty());
+        assert!(!repaired);
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn load_repairs_uuid_from_history_map_key() {
+        let path = std::env::temp_dir().join(format!(
+            "teamviewrelay-history-uuid-repair-{}-{}.json",
+            std::process::id(),
+            utc_now_ms()
+        ));
+        let player_id = "d5be8d2c-548e-38f8-94b6-d275ddc220f2".to_owned();
+        let state = StateFile {
+            schema_version: STATE_SCHEMA_VERSION,
+            source_id: "source".to_owned(),
+            room_code: "room".to_owned(),
+            source_url: "https://example.test/players.json".to_owned(),
+            players: BTreeMap::from([(
+                player_id.clone(),
+                PlayerHistory {
+                    uuid: String::new(),
+                    name: "Player".to_owned(),
+                    last_seen_at_utc_ms: 1_000,
+                    position: None,
+                    online: false,
+                    offline_detected_at_utc_ms: Some(1_100),
+                },
+            )]),
+        };
+        fs::write(&path, serde_json::to_vec(&state).unwrap()).unwrap();
+
+        let (loaded, repaired) = load_state(&path, "source", "room").unwrap();
+        assert!(repaired);
+        assert_eq!(loaded[&player_id].uuid, player_id);
         fs::remove_file(path).unwrap();
     }
 }

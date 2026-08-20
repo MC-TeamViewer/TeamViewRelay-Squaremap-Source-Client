@@ -9,6 +9,8 @@ source_url = "https://map.example.com/tiles/players.json"
 # source_user_agent = "Mozilla/5.0 ..."
 # source_referer = "https://map.example.com/tiles/players.json"
 display_name = "Example Squaremap"
+# Upstream coordinates are integer block cells; raw values remain unchanged.
+position_resolution_blocks = 1.0
 poll_interval_secs = 5
 failure_grace_secs = 30
 normalize_dimensions = true

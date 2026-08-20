@@ -22,7 +22,7 @@ use crate::proto::{
 };
 use crate::publisher::PublishAction;
 
-const NETWORK_PROTOCOL_VERSION: &str = "0.6.4";
+const NETWORK_PROTOCOL_VERSION: &str = "0.6.5";
 const MINIMUM_COMPATIBLE_PROTOCOL_VERSION: &str = "0.6.1";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -208,6 +208,7 @@ fn handshake_packet(config: &Config) -> Vec<u8> {
         max_report_interval_ticks: None,
         client_role: Some(ClientRole::ExternalSource as i32),
         client_display_name: Some(config.display_name.clone()),
+        position_resolution: Some(config.position_resolution_blocks),
     }))
 }
 
@@ -265,7 +266,10 @@ pub fn history_full_packet(
         last_seen_players_replace: Some(LastSeenPlayersReplace {
             players: players
                 .into_iter()
-                .map(|(id, value)| (id, last_seen_player_data(value)))
+                .map(|(id, value)| {
+                    let data = last_seen_player_data(&id, value);
+                    (id, data)
+                })
                 .collect(),
         }),
         ..Default::default()
@@ -280,8 +284,8 @@ pub fn history_patch_packet(source_id: &str, delta: HistoryDelta) -> Vec<u8> {
                 .upsert
                 .into_iter()
                 .map(|(id, value)| LastSeenPlayerUpsert {
+                    data: Some(last_seen_player_data(&id, value)),
                     id,
-                    data: Some(last_seen_player_data(value)),
                 })
                 .collect(),
             delete: delta.delete,
@@ -440,14 +444,15 @@ fn tab_player_entry(player: TabRecord) -> TabPlayerEntry {
     }
 }
 
-fn last_seen_player_data(record: LastSeenRecord) -> LastSeenPlayerData {
+fn last_seen_player_data(player_id: &str, record: LastSeenRecord) -> LastSeenPlayerData {
     LastSeenPlayerData {
         x: record.x,
         y: record.y,
         z: record.z,
         dimension: record.dimension,
         player_name: record.player_name,
-        player_uuid: record.player_uuid,
+        // The map/upsert id is authoritative, including for repaired legacy records.
+        player_uuid: player_id.to_owned(),
         last_seen_at_utc_ms: record.last_seen_at_utc_ms,
         position_observed_at_utc_ms: record.position_observed_at_utc_ms,
         offline_detected_at_utc_ms: record.offline_detected_at_utc_ms,
@@ -540,5 +545,58 @@ mod tests {
         let delta = bundle.players_patch.unwrap().upsert.remove(0).data.unwrap();
         assert_eq!(delta.x, Some(0.0));
         assert_eq!(delta.z, Some(0.0));
+    }
+
+    fn sample_last_seen_record(_uuid: &str) -> LastSeenRecord {
+        LastSeenRecord {
+            x: 1.0,
+            y: 2.0,
+            z: 3.0,
+            dimension: "minecraft:overworld".to_owned(),
+            player_name: "Player".to_owned(),
+            player_uuid: String::new(),
+            last_seen_at_utc_ms: 1_000,
+            position_observed_at_utc_ms: 900,
+            offline_detected_at_utc_ms: 1_100,
+        }
+    }
+
+    #[test]
+    fn history_full_uses_map_key_for_uuid() {
+        let uuid = "d5be8d2c-548e-38f8-94b6-d275ddc220f2";
+        let packet = history_full_packet(
+            "source",
+            BTreeMap::from([(uuid.to_owned(), sample_last_seen_record(uuid))]),
+        );
+        let envelope = WireEnvelope::decode(packet.as_slice()).unwrap();
+        let Some(Payload::PlayerReportBundle(bundle)) = envelope.payload else {
+            panic!("expected report bundle");
+        };
+        assert_eq!(
+            bundle.last_seen_players_replace.unwrap().players[uuid].player_uuid,
+            uuid
+        );
+    }
+
+    #[test]
+    fn history_patch_uses_upsert_id_for_uuid() {
+        let uuid = "227c6060-7661-4c7c-8d17-f5dc0a661b35";
+        let delta = HistoryDelta {
+            upsert: BTreeMap::from([(uuid.to_owned(), sample_last_seen_record(uuid))]),
+            delete: Vec::new(),
+        };
+        let packet = history_patch_packet("source", delta);
+        let envelope = WireEnvelope::decode(packet.as_slice()).unwrap();
+        let Some(Payload::PlayerReportBundle(bundle)) = envelope.payload else {
+            panic!("expected report bundle");
+        };
+        assert_eq!(
+            bundle.last_seen_players_patch.unwrap().upsert[0]
+                .data
+                .as_ref()
+                .unwrap()
+                .player_uuid,
+            uuid
+        );
     }
 }

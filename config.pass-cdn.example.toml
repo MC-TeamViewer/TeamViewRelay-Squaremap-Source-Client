@@ -7,6 +7,7 @@ source_url = "http://pass-cdn:8080/tiles/players.json"
 # 使用固定 source_id，保证从直连 URL 切换到 sidecar 后实时状态和历史连续。
 source_id = "00000000-0000-0000-0000-000000000001"
 display_name = "Squaremap via pass-cdn"
+position_resolution_blocks = 1.0
 poll_interval_secs = 5
 failure_grace_secs = 30
 normalize_dimensions = true
