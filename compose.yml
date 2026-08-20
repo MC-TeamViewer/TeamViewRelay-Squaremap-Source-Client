@@ -12,6 +12,8 @@ services:
         DEBIAN_IMAGE: ${DEBIAN_IMAGE:-debian:bookworm-slim}
     restart: unless-stopped
     command: ["--config", "/config/config.toml"]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     read_only: true
     user: "${TEAMVIEWRELAY_CONTAINER_UID:-0}"
     cap_drop:
