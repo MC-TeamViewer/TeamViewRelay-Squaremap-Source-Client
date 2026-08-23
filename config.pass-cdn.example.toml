@@ -14,3 +14,11 @@ normalize_dimensions = true
 history_state_path = "/data/history-v1.json"
 history_retention_days = 90
 history_flush_interval_secs = 60
+
+relationships_url = "https://directory.example.com/nodes/towns.json"
+relationships_format = "nodes_towns_v1"
+relationships_poll_interval_secs = 300
+relationships_stale_after_secs = 604800
+# realm_id defaults to room_code; the current backend binds queries to that room.
+# realm_id = "default"
+relationship_dataset_id = "example-towns"

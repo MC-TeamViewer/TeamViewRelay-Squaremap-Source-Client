@@ -9,7 +9,6 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && rustup target add x86_64-unknown-linux-musl
 
-COPY --from=protocol . /build/TeamViewRelay-Protocol/proto
 COPY . /build/TeamViewRelay-Squaremap-Source-Client
 WORKDIR /build/TeamViewRelay-Squaremap-Source-Client
 RUN cargo build --locked --release --target x86_64-unknown-linux-musl \
@@ -24,7 +23,6 @@ CMD ["--config", "/config/config.toml"]
 
 FROM ${RUST_IMAGE} AS pass-cdn-builder
 WORKDIR /build
-COPY --from=protocol . /build/TeamViewRelay-Protocol/proto
 COPY . /build/TeamViewRelay-Squaremap-Source-Client
 WORKDIR /build/TeamViewRelay-Squaremap-Source-Client
 RUN cargo build --locked --release --bin teamviewrelay-pass-cdn

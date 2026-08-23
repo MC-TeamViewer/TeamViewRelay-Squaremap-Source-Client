@@ -6,16 +6,14 @@ fn protocol_dir() -> PathBuf {
         return PathBuf::from(value);
     }
 
-    for candidate in [
-        Path::new("../TeamViewRelay-Protocol/proto"),
-        Path::new("third_party/TeamViewRelay-Protocol/proto"),
-    ] {
-        if candidate.join("teamviewer/v1/teamviewer.proto").is_file() {
-            return candidate.to_path_buf();
-        }
+    let pinned = Path::new("third_party/TeamViewRelay-Protocol/proto");
+    if pinned.join("teamviewer/v1/teamviewer.proto").is_file() {
+        return pinned.to_path_buf();
     }
 
-    panic!("TeamViewRelay protocol not found; set TEAMVIEWRELAY_PROTOCOL_DIR");
+    panic!(
+        "pinned TeamViewRelay protocol not found; run `git submodule update --init --recursive` or set TEAMVIEWRELAY_PROTOCOL_DIR"
+    );
 }
 
 fn main() {

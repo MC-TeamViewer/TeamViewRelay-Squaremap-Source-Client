@@ -20,6 +20,9 @@ pub struct PlayerRecord {
 pub struct TabRecord {
     pub uuid: String,
     pub name: String,
+    pub display_name: Option<String>,
+    pub scoreboard_prefix: Option<String>,
+    pub scoreboard_color_rgb: Option<u32>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -89,6 +92,9 @@ pub fn parse_snapshot(body: &[u8], normalize_dimensions: bool) -> Result<Snapsho
             TabRecord {
                 uuid: uuid_text.clone(),
                 name: name.to_owned(),
+                display_name: None,
+                scoreboard_prefix: None,
+                scoreboard_color_rgb: None,
             },
         );
 

@@ -1,12 +1,10 @@
 services:
   squaremap-source:
-    image: ${TEAMVIEWRELAY_IMAGE:-professornuo/team-view-relay-squaremap-source-client:v0.2.3-proto0.6.5}
+    image: ${TEAMVIEWRELAY_IMAGE:-professornuo/team-view-relay-squaremap-source-client:v0.3.0-proto0.8.0}
     build:
       context: .
       dockerfile: Dockerfile
       target: source-runtime
-      additional_contexts:
-        protocol: ../TeamViewRelay-Protocol/proto
       args:
         RUST_IMAGE: ${RUST_IMAGE:-rust:1.94.1-bookworm}
         DEBIAN_IMAGE: ${DEBIAN_IMAGE:-debian:bookworm-slim}
@@ -40,8 +38,6 @@ services:
       context: .
       dockerfile: Dockerfile
       target: pass-cdn-runtime
-      additional_contexts:
-        protocol: ../TeamViewRelay-Protocol/proto
       args:
         RUST_IMAGE: ${RUST_IMAGE:-rust:1.94.1-bookworm}
         DEBIAN_IMAGE: ${DEBIAN_IMAGE:-debian:bookworm-slim}
@@ -55,7 +51,7 @@ services:
       - "--port"
       - "8080"
       - "--url"
-      - "${PASS_CDN_TARGET_URL:-https://map1.nodemc.cc/tiles/players.json}"
+      - "${PASS_CDN_TARGET_URL:-https://map.example.com/tiles/players.json}"
       - "--poll-interval"
       - "${PASS_CDN_POLL_INTERVAL_SECS:-5}"
       - "--max-stale-secs"

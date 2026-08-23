@@ -1,11 +1,12 @@
 # TeamViewRelay Squaremap Source Client
 
-这个项目读取 Squaremap 的在线玩家数据，并把玩家位置发送到 TeamViewRelay。
+这个项目读取 Squaremap 的在线玩家数据，并把玩家位置发送到 TeamViewRelay。协议 0.8.0 还可以读取服务器
+官方居民目录，在不改变实时在线人数的前提下发布离线玩家归属和城镇/国家敌友关系。
 
-当前要读取的地址是：
+示例在线玩家地址是：
 
 ```text
-https://map1.nodemc.cc/tiles/players.json
+https://map.example.com/tiles/players.json
 ```
 
 这个地址可能出现 EdgeOne 真人验证，所以项目提供两种启动方式：
@@ -15,20 +16,20 @@ https://map1.nodemc.cc/tiles/players.json
 
 ## 准备目录
 
-构建时需要 TeamViewRelay 的协议文件。两个仓库应放在同一目录：
+协议固定在仓库的 Git submodule 中。首次克隆时使用：
 
-```text
-MC-mods/
-├── TeamViewRelay-Protocol/
-│   └── proto/
-└── TeamViewRelay-Squaremap-Source-Client/
+```bash
+git clone --recurse-submodules https://github.com/MC-TeamViewer/TeamViewRelay-Squaremap-Source-Client.git
 ```
+
+已经克隆过仓库时执行 `git submodule update --init --recursive`。之后普通的 `cargo build`、
+`docker build .` 和 `docker compose build` 都会使用仓库锁定的协议提交，不需要额外构建上下文。
 
 服务器只需安装 Docker 和 Docker Compose，不需要安装 Python，也不需要在宿主机安装 Chromium。
 
 ## 推荐：浏览器模式
 
-这是读取 `map1.nodemc.cc` 的推荐方式。
+这是读取带有浏览器验证的 Squaremap 数据源时的推荐方式。
 
 ### 1. 创建配置
 
@@ -55,6 +56,20 @@ source_url = "http://pass-cdn:8080/tiles/players.json"
 
 其他配置可以先保持默认。
 
+完整目录配置示例如下；`realm_id` 必须与 `room_code` 一致：
+
+```toml
+relationships_url = "https://directory.example.com/nodes/towns.json"
+relationships_format = "nodes_towns_v1"
+relationships_poll_interval_secs = 300
+relationships_stale_after_secs = 604800
+# realm_id 默认使用 room_code，当前 backend 要求两者一致。
+relationship_dataset_id = "example-towns"
+```
+
+完整目录与 Squaremap 在线列表独立轮询。目录不可用时，已经持久化到 backend 的记录仍可查询并会标记为
+stale；位置上报继续工作。
+
 ### 2. 构建并启动
 
 ```bash
@@ -63,7 +78,7 @@ docker compose --profile browser up -d --build
 
 第一次构建会下载 Rust 和 Chromium，所需时间取决于网络速度。
 
-这条命令会启动两个容器：`pass-cdn` 负责从 `map1.nodemc.cc` 取数，`squaremap-source` 负责把取到的玩家数据发送给 TeamViewRelay。
+这条命令会启动两个容器：`pass-cdn` 负责从配置的地图源取数，`squaremap-source` 负责把取到的玩家数据发送给 TeamViewRelay。
 
 ### 3. 确认是否成功
 
@@ -106,7 +121,7 @@ cp config.example.toml config.toml
 ```toml
 relay_url = "wss://你的-TeamViewRelay-地址/mc-client"
 room_code = "你的房间代码"
-source_url = "https://map1.nodemc.cc/tiles/players.json"
+source_url = "https://map.example.com/tiles/players.json"
 ```
 
 ### 2. 构建并启动

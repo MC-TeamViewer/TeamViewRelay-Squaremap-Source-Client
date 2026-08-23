@@ -47,6 +47,18 @@ pub struct Args {
     history_retention_days: Option<u64>,
     #[arg(long, env = "TEAMVIEWRELAY_HISTORY_FLUSH_INTERVAL_SECS")]
     history_flush_interval_secs: Option<u64>,
+    #[arg(long, env = "TEAMVIEWRELAY_RELATIONSHIPS_URL")]
+    relationships_url: Option<String>,
+    #[arg(long, env = "TEAMVIEWRELAY_RELATIONSHIPS_FORMAT")]
+    relationships_format: Option<String>,
+    #[arg(long, env = "TEAMVIEWRELAY_RELATIONSHIPS_POLL_INTERVAL_SECS")]
+    relationships_poll_interval_secs: Option<u64>,
+    #[arg(long, env = "TEAMVIEWRELAY_RELATIONSHIPS_STALE_AFTER_SECS")]
+    relationships_stale_after_secs: Option<u32>,
+    #[arg(long, env = "TEAMVIEWRELAY_REALM_ID")]
+    realm_id: Option<String>,
+    #[arg(long, env = "TEAMVIEWRELAY_RELATIONSHIP_DATASET_ID")]
+    relationship_dataset_id: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -67,6 +79,12 @@ struct FileConfig {
     history_state_path: Option<PathBuf>,
     history_retention_days: Option<u64>,
     history_flush_interval_secs: Option<u64>,
+    relationships_url: Option<String>,
+    relationships_format: Option<String>,
+    relationships_poll_interval_secs: Option<u64>,
+    relationships_stale_after_secs: Option<u32>,
+    realm_id: Option<String>,
+    relationship_dataset_id: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -86,6 +104,12 @@ pub struct Config {
     pub history_state_path: PathBuf,
     pub history_retention_days: u64,
     pub history_flush_interval: Duration,
+    pub relationships_url: Option<Url>,
+    pub relationships_format: String,
+    pub relationships_poll_interval: Duration,
+    pub relationships_stale_after_secs: u32,
+    pub realm_id: String,
+    pub relationship_dataset_id: String,
 }
 
 impl Config {
@@ -192,6 +216,57 @@ impl Config {
             bail!("history_flush_interval_secs must be positive");
         }
 
+        let relationships_url = args
+            .relationships_url
+            .or(file.relationships_url)
+            .map(|raw| Url::parse(&raw).context("invalid relationships_url"))
+            .transpose()?;
+        if relationships_url
+            .as_ref()
+            .is_some_and(|url| !matches!(url.scheme(), "http" | "https"))
+        {
+            bail!("relationships_url must use http or https");
+        }
+        let relationships_format = args
+            .relationships_format
+            .or(file.relationships_format)
+            .unwrap_or_else(|| crate::political::FORMAT.to_owned());
+        if relationships_format != crate::political::FORMAT {
+            bail!("unsupported relationships_format: {relationships_format}");
+        }
+        let relationships_poll_interval_secs = args
+            .relationships_poll_interval_secs
+            .or(file.relationships_poll_interval_secs)
+            .unwrap_or(300);
+        if relationships_poll_interval_secs == 0 {
+            bail!("relationships_poll_interval_secs must be positive");
+        }
+        let relationships_stale_after_secs = args
+            .relationships_stale_after_secs
+            .or(file.relationships_stale_after_secs)
+            .unwrap_or(604_800);
+        if relationships_stale_after_secs == 0 {
+            bail!("relationships_stale_after_secs must be positive");
+        }
+        let realm_id = args
+            .realm_id
+            .or(file.realm_id)
+            .unwrap_or_else(|| room_code.clone())
+            .trim()
+            .to_owned();
+        let relationship_dataset_id = args
+            .relationship_dataset_id
+            .or(file.relationship_dataset_id)
+            .unwrap_or_else(|| "political-directory".to_owned())
+            .trim()
+            .to_owned();
+        if realm_id.is_empty() || relationship_dataset_id.is_empty() {
+            bail!("realm_id and relationship_dataset_id must not be empty");
+        }
+        if relationships_url.is_some() && realm_id != room_code {
+            bail!("realm_id must match room_code for relationship queries");
+        }
+
         Ok(Self {
             relay_url,
             room_code,
@@ -208,6 +283,12 @@ impl Config {
             history_state_path,
             history_retention_days,
             history_flush_interval: Duration::from_secs(history_flush_interval_secs),
+            relationships_url,
+            relationships_format,
+            relationships_poll_interval: Duration::from_secs(relationships_poll_interval_secs),
+            relationships_stale_after_secs,
+            realm_id,
+            relationship_dataset_id,
         })
     }
 }

@@ -18,7 +18,7 @@ use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async, tungsten
 use tracing::{info, warn};
 use url::Url;
 
-const DEFAULT_URL: &str = "https://map1.nodemc.cc/tiles/players.json";
+const DEFAULT_URL: &str = "https://map.example.com/tiles/players.json";
 const DEFAULT_HOST: &str = "127.0.0.1";
 const DEFAULT_PORT: u16 = 8080;
 const MAX_BODY_BYTES: usize = 2 * 1024 * 1024;

@@ -12,17 +12,21 @@ use tracing::{info, warn};
 use crate::config::Config;
 use crate::history::{HistoryDelta, LastSeenRecord};
 use crate::model::{PlayerRecord, Snapshot, TabRecord};
+use crate::political::RelationshipGraph;
 use crate::proto::wire_envelope::Payload;
 use crate::proto::{
-    ClientRole, ExternalSourceStatus, HandshakeAck, LastSeenPlayerData, LastSeenPlayerPatchScope,
+    ClientRole, DatasetCoverage, DatasetHealth, ExternalDataScope, ExternalDatasetDescriptor,
+    ExternalDatasetPublish, ExternalDatasetStatus, ExternalSourceCapabilities,
+    ExternalSourceStatus, HandshakeAck, LastSeenPlayerData, LastSeenPlayerPatchScope,
     LastSeenPlayerUpsert, LastSeenPlayersReplace, PlayerData, PlayerDelta, PlayerHandshakeRequest,
-    PlayerPatchScope, PlayerReportBundle, PlayerUpsert, PlayersReplace, SourceStateClear,
-    StateKeepalive, TabPlayerEntry, TabPlayerUpsert, TabPlayersPatchScope, TabPlayersReplace,
-    WireChannel, WireEnvelope,
+    PlayerPatchScope, PlayerReportBundle, PlayerUpsert, PlayersReplace,
+    RelationshipGraphSnapshotChunk, SourceStateClear, StateKeepalive, TabPlayerEntry,
+    TabPlayerUpsert, TabPlayersPatchScope, TabPlayersReplace, WireChannel, WireEnvelope,
+    external_dataset_publish,
 };
 use crate::publisher::PublishAction;
 
-const NETWORK_PROTOCOL_VERSION: &str = "0.6.5";
+const NETWORK_PROTOCOL_VERSION: &str = "0.8.0";
 const MINIMUM_COMPATIBLE_PROTOCOL_VERSION: &str = "0.6.1";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -31,6 +35,7 @@ pub enum RelayEvent {
     Connected {
         replace_supported: bool,
         history_supported: bool,
+        relationships_supported: bool,
     },
     Disconnected,
 }
@@ -45,12 +50,13 @@ pub async fn run(
     let mut retry_delay = Duration::from_secs(1);
     loop {
         match connect_and_handshake(&config).await {
-            Ok((socket, replace_supported, history_supported)) => {
+            Ok((socket, replace_supported, history_supported, relationships_supported)) => {
                 retry_delay = Duration::from_secs(1);
                 if events
                     .send(RelayEvent::Connected {
                         replace_supported,
                         history_supported,
+                        relationships_supported,
                     })
                     .is_err()
                 {
@@ -78,7 +84,7 @@ pub async fn run(
     }
 }
 
-async fn connect_and_handshake(config: &Config) -> Result<(RelaySocket, bool, bool)> {
+async fn connect_and_handshake(config: &Config) -> Result<(RelaySocket, bool, bool, bool)> {
     let (mut socket, _) = timeout(CONNECT_TIMEOUT, connect_async(config.relay_url.as_str()))
         .await
         .context("Relay connection timed out")?
@@ -158,7 +164,19 @@ async fn connect_and_handshake(config: &Config) -> Result<(RelaySocket, bool, bo
             "Relay does not support last-seen player history; realtime reporting remains enabled"
         );
     }
-    Ok((socket, replace_supported, history_supported))
+    let relationships_supported = replace_supported
+        && config.relationships_url.is_some()
+        && protocol_at_least(&ack.network_protocol_version, "0.8.0")
+        && ack
+            .relationship_query
+            .as_ref()
+            .is_some_and(|value| value.supported);
+    Ok((
+        socket,
+        replace_supported,
+        history_supported,
+        relationships_supported,
+    ))
 }
 
 async fn run_connected(
@@ -209,6 +227,108 @@ fn handshake_packet(config: &Config) -> Vec<u8> {
         client_role: Some(ClientRole::ExternalSource as i32),
         client_display_name: Some(config.display_name.clone()),
         position_resolution: Some(config.position_resolution_blocks),
+        external_source_capabilities: config.relationships_url.as_ref().map(|_| {
+            ExternalSourceCapabilities {
+                datasets: vec![live_descriptor(config), relationship_descriptor(config)],
+                max_chunk_entries: 256,
+                max_chunk_bytes: 256 * 1024,
+                supports_snapshot: true,
+                supports_patch: false,
+            }
+        }),
+    }))
+}
+
+fn live_descriptor(config: &Config) -> ExternalDatasetDescriptor {
+    ExternalDatasetDescriptor {
+        realm_id: config.realm_id.clone(),
+        dataset_id: format!("{}:online", config.relationship_dataset_id),
+        format: "squaremap_players_v1".to_owned(),
+        scopes: vec![
+            ExternalDataScope::Positions as i32,
+            ExternalDataScope::OnlineRoster as i32,
+        ],
+        coverage: DatasetCoverage::Complete as i32,
+        stale_after_seconds: config
+            .failure_grace
+            .as_secs()
+            .try_into()
+            .unwrap_or(u32::MAX),
+    }
+}
+
+fn relationship_descriptor(config: &Config) -> ExternalDatasetDescriptor {
+    ExternalDatasetDescriptor {
+        realm_id: config.realm_id.clone(),
+        dataset_id: config.relationship_dataset_id.clone(),
+        format: config.relationships_format.clone(),
+        scopes: vec![
+            ExternalDataScope::PlayerDirectory as i32,
+            ExternalDataScope::RelationshipGraph as i32,
+        ],
+        coverage: DatasetCoverage::Complete as i32,
+        stale_after_seconds: config.relationships_stale_after_secs,
+    }
+}
+
+pub fn relationship_snapshot_packets(config: &Config, graph: &RelationshipGraph) -> Vec<Vec<u8>> {
+    const CHUNK_ENTRIES: usize = 256;
+    let mut chunks = Vec::new();
+    for players in graph.players.chunks(CHUNK_ENTRIES) {
+        chunks.push((players.to_vec(), Vec::new(), Vec::new()));
+    }
+    for affiliations in graph.affiliations.chunks(CHUNK_ENTRIES) {
+        chunks.push((Vec::new(), affiliations.to_vec(), Vec::new()));
+    }
+    for edges in graph.edges.chunks(CHUNK_ENTRIES) {
+        chunks.push((Vec::new(), Vec::new(), edges.to_vec()));
+    }
+    if chunks.is_empty() {
+        chunks.push((Vec::new(), Vec::new(), Vec::new()));
+    }
+    let chunk_count = chunks.len().try_into().unwrap_or(u32::MAX);
+    chunks
+        .into_iter()
+        .enumerate()
+        .map(|(index, (players, affiliations, edges))| {
+            encode(Payload::ExternalDatasetPublish(ExternalDatasetPublish {
+                request_id: format!("{}-{index}", graph.head.revision),
+                descriptor: Some(relationship_descriptor(config)),
+                update: Some(external_dataset_publish::Update::RelationshipSnapshotChunk(
+                    RelationshipGraphSnapshotChunk {
+                        head: Some(graph.head.clone()),
+                        players,
+                        affiliations,
+                        edges,
+                        chunk_index: index.try_into().unwrap_or(u32::MAX),
+                        chunk_count,
+                        r#final: index + 1 == chunk_count as usize,
+                    },
+                )),
+            }))
+        })
+        .collect()
+}
+
+pub fn relationship_status_packet(
+    config: &Config,
+    health: DatasetHealth,
+    failure_code: Option<String>,
+    failure_detail: Option<String>,
+) -> Vec<u8> {
+    let descriptor = relationship_descriptor(config);
+    encode(Payload::ExternalDatasetPublish(ExternalDatasetPublish {
+        request_id: format!("status-{}", crate::history::utc_now_ms()),
+        descriptor: Some(descriptor.clone()),
+        update: Some(external_dataset_publish::Update::Status(
+            ExternalDatasetStatus {
+                descriptor: Some(descriptor),
+                health: health as i32,
+                observed_at_utc_ms: crate::history::utc_now_ms(),
+                failure_code,
+                failure_detail,
+            },
+        )),
     }))
 }
 
@@ -442,8 +562,11 @@ fn tab_player_entry(player: TabRecord) -> TabPlayerEntry {
     TabPlayerEntry {
         uuid: Some(player.uuid),
         name: Some(player.name),
-        display_name: None,
-        prefixed_name: None,
+        display_name: player.display_name,
+        prefixed_name: player.scoreboard_prefix.clone(),
+        scoreboard_prefix: player.scoreboard_prefix,
+        scoreboard_color_rgb: player.scoreboard_color_rgb,
+        ..Default::default()
     }
 }
 
@@ -509,6 +632,9 @@ mod tests {
                 TabRecord {
                     uuid,
                     name: "Player".to_owned(),
+                    display_name: None,
+                    scoreboard_prefix: None,
+                    scoreboard_color_rgb: None,
                 },
             )]),
             skipped_entries: 0,

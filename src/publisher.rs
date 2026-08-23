@@ -200,6 +200,9 @@ mod tests {
                 TabRecord {
                     uuid,
                     name: "Player".to_owned(),
+                    display_name: None,
+                    scoreboard_prefix: None,
+                    scoreboard_color_rgb: None,
                 },
             )]),
             skipped_entries: 0,

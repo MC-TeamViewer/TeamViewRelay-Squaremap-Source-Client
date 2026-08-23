@@ -371,6 +371,9 @@ mod tests {
                 TabRecord {
                     uuid: id,
                     name: "Player".to_owned(),
+                    display_name: None,
+                    scoreboard_prefix: None,
+                    scoreboard_color_rgb: None,
                 },
             )]),
             skipped_entries: 0,
@@ -457,7 +460,7 @@ mod tests {
             schema_version: STATE_SCHEMA_VERSION,
             source_id: "source".to_owned(),
             room_code: "room".to_owned(),
-            source_url: "https://map1.nodemc.cc/tiles/players.json".to_owned(),
+            source_url: "https://map.example.com/tiles/players.json".to_owned(),
             players: BTreeMap::new(),
         };
         fs::write(&path, serde_json::to_vec(&state).unwrap()).unwrap();
