@@ -26,7 +26,7 @@ use crate::proto::{
 };
 use crate::publisher::PublishAction;
 
-const NETWORK_PROTOCOL_VERSION: &str = "0.8.0";
+const NETWORK_PROTOCOL_VERSION: &str = "0.9.1";
 const MINIMUM_COMPATIBLE_PROTOCOL_VERSION: &str = "0.6.1";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -236,6 +236,7 @@ fn handshake_packet(config: &Config) -> Vec<u8> {
                 supports_patch: false,
             }
         }),
+        ..Default::default()
     }))
 }
 
@@ -538,6 +539,7 @@ fn player_data(player: PlayerRecord) -> PlayerData {
         dimension: player.dimension,
         player_name: Some(player.name),
         player_uuid: Some(player.uuid),
+        player_uuid_source_kind: Some(crate::proto::PlayerUuidSourceKind::ExternalSource as i32),
         health: player.health,
         armor: player.armor,
         ..Default::default()
@@ -552,6 +554,7 @@ fn player_delta(player: PlayerRecord) -> PlayerDelta {
         dimension: Some(player.dimension),
         player_name: Some(player.name),
         player_uuid: Some(player.uuid),
+        player_uuid_source_kind: Some(crate::proto::PlayerUuidSourceKind::ExternalSource as i32),
         health: player.health,
         armor: player.armor,
         ..Default::default()
@@ -579,6 +582,7 @@ fn last_seen_player_data(player_id: &str, record: LastSeenRecord) -> LastSeenPla
         player_name: record.player_name,
         // The map/upsert id is authoritative, including for repaired legacy records.
         player_uuid: player_id.to_owned(),
+        player_uuid_source_kind: Some(crate::proto::PlayerUuidSourceKind::ExternalSource as i32),
         last_seen_at_utc_ms: record.last_seen_at_utc_ms,
         position_observed_at_utc_ms: record.position_observed_at_utc_ms,
         offline_detected_at_utc_ms: record.offline_detected_at_utc_ms,

@@ -141,6 +141,7 @@ pub fn parse_nodes_towns(body: &[u8]) -> Result<RelationshipGraph> {
             aliases: Vec::new(),
             affiliation_ids,
             compatibility_tab_entry: Some(compatibility),
+            uuid_source_kind: Some(crate::proto::PlayerUuidSourceKind::ExternalSource as i32),
         });
     }
     players.sort_by(|left, right| left.player_id.cmp(&right.player_id));
